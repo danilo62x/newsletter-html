@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Campanhas — Boletim</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/nl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const ALL = '__all__';
+    const STATUSES = ['rascunho', 'agendada', 'enviada'];
+    let term = '';
+    let status = ALL;
+    let segment = ALL;
+    let toRemove = null;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = NL.get();
+      const campaigns = st.campaigns, segments = st.segments, subscribers = st.subscribers;
+
+      document.title = t('appNav.campaigns') + ' · Boletim — Newsletter & E-mail marketing';
+
+      // "Atrasada" é derivado de scheduledAt no passado, nunca gravado.
+      const late = Query.lateCampaigns(campaigns).length;
+
+      let filtered = Query.searchCampaigns(campaigns, term);
+      if (status !== ALL) filtered = filtered.filter((c) => c.status === status);
+      if (segment !== ALL) {
+        filtered = segment === 'none' ? filtered.filter((c) => c.segmentId === null) : filtered.filter((c) => String(c.segmentId) === segment);
+      }
+      filtered = filtered.slice().sort((a, b) => {
+        const at = new Date(a.sentAt || a.scheduledAt || 0).getTime();
+        const bt = new Date(b.sentAt || b.scheduledAt || 0).getTime();
+        return bt - at || b.id - a.id;
+      });
+
+      const header = UI.pageHeader({
+        title: t('campaigns.title'),
+        subtitle: t('campaigns.subtitle'),
+        action:
+          '<a href="app-editor.html" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+          icon('plus', { size: 16 }) + t('campaigns.new') + '</a>',
+      });
+
+      const cards =
+        '<div class="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">' +
+        STATUSES.map((s) =>
+          '<button type="button" data-action="pick-status" data-status="' + s + '" class="surface-card rounded-2xl border p-4 text-left transition ' +
+          (status === s ? 'border-brand-500' : 'hover:border-brand-300') + '">' +
+          '<p class="text-xs text-muted">' + t('campaignStatuses.' + s) + '</p>' +
+          '<p class="mt-1 text-title-sm font-bold text-heading">' + Query.countByStatus(campaigns, s) + '</p></button>'
+        ).join('') +
+        '<div class="surface-card rounded-2xl border p-4 ' + (late > 0 ? 'border-error-300 dark:border-error-500/40' : '') + '">' +
+        '<p class="text-xs text-muted">' + t('campaignStatuses.atrasada') + '</p>' +
+        '<p class="mt-1 text-title-sm font-bold ' + (late > 0 ? 'text-error-500' : 'text-heading') + '">' + late + '</p></div></div>';
+
+      const filters = UI.filterBar({
+        search: true,
+        searchValue: term,
+        searchPlaceholder: t('campaigns.searchPlaceholder'),
+        children:
+          UI.filterSelect({
+            name: 'status', label: t('common.status'), value: status,
+            options: [{ value: ALL, label: t('common.all') }].concat(STATUSES.map((s) => ({ value: s, label: t('campaignStatuses.' + s) }))),
+          }) +
+          UI.filterSelect({
+            name: 'segment', label: t('campaigns.segment'), value: segment,
+            options: [{ value: ALL, label: t('common.all') }, { value: 'none', label: t('campaigns.allSubscribers') }].concat(
+              segments.map((s) => ({ value: String(s.id), label: s.name }))
+            ),
+          }),
+      });
+
+      const table =
+        filtered.length === 0
+          ? '<div class="surface-card rounded-2xl border">' +
+            UI.emptyState({
+              icon: 'send', title: t('campaigns.emptyTitle'), description: t('campaigns.emptyDesc'),
+              action:
+                '<button type="button" data-action="clear-filters" class="inline-flex h-10 items-center gap-2 rounded-lg border border-themed px-4 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+                icon('refresh-cw', { size: 16 }) + t('archive.clear') + '</button>',
+            }) + '</div>'
+          : '<div class="surface-card overflow-hidden rounded-2xl border"><div class="overflow-x-auto">' +
+            '<table class="w-full min-w-[900px] text-left text-sm"><thead><tr class="border-b border-themed">' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('campaigns.campaign') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('campaigns.date') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('campaigns.recipients') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('metrics.openRate') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('metrics.clickRate') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('metrics.unsubRate') + '</th>' +
+            '<th class="px-5 py-3 text-right font-medium text-muted">' + t('common.actions') + '</th></tr></thead><tbody>' +
+            filtered.map((c) => UI.campaignRow(c, segments, subscribers)).join('') +
+            '</tbody></table></div>' +
+            '<p class="border-t border-themed px-5 py-3 text-xs text-muted">' + t('campaigns.results', { count: filtered.length }) + '</p></div>';
+
+      const removeModal = UI.modal('modal-remove', {
+        size: 'sm',
+        title: t('campaigns.removeTitle'),
+        body: '<p class="text-sm text-muted">' + t('campaigns.removeDesc') + '</p>',
+        footer:
+          '<button type="button" data-modal-close class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+          t('common.cancel') + '</button>' +
+          '<button type="button" data-action="confirm-remove" class="rounded-lg bg-error-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-error-600">' +
+          t('common.remove') + '</button>',
+      });
+
+      document.getElementById('page').innerHTML = header + cards + filters + table + removeModal;
+
+      const search = document.querySelector('[data-filter-search]');
+      if (search) {
+        search.addEventListener('input', () => {
+          term = search.value;
+          window.renderPage();
+          UI.refocus(document.querySelector('[data-filter-search]'));
+        });
+      }
+      document.querySelectorAll('[data-filter]').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          if (sel.getAttribute('data-filter') === 'status') status = sel.value;
+          else segment = sel.value;
+          window.renderPage();
+        });
+      });
+      if (toRemove !== null) UI.openModal('modal-remove');
+    };
+
+    window.onAction = function (action, trigger) {
+      if (action === 'pick-status') {
+        const s = trigger.getAttribute('data-status');
+        status = status === s ? ALL : s;
+        window.renderPage();
+      } else if (action === 'clear-filters') {
+        term = '';
+        status = ALL;
+        segment = ALL;
+        window.renderPage();
+      } else if (action === 'duplicate-campaign') {
+        const copy = NL.duplicateCampaign(Number(trigger.getAttribute('data-id')));
+        if (copy) {
+          UI.notify(UI.t('campaigns.duplicated'), 'success');
+          window.location.href = 'app-editor.html?id=' + copy.id;
+        }
+      } else if (action === 'remove-campaign') {
+        toRemove = Number(trigger.getAttribute('data-id'));
+        UI.openModal('modal-remove');
+      } else if (action === 'confirm-remove') {
+        if (toRemove !== null) NL.removeCampaign(toRemove);
+        toRemove = null;
+        UI.closeModal('modal-remove');
+        UI.notify(UI.t('campaigns.removed'), 'success');
+        window.renderPage();
+      }
+    };
+
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('[data-modal-close]')) toRemove = null;
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

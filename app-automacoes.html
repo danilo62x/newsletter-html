@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Automações — Boletim</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/nl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const ALL = '__all__';
+    let filter = ALL;
+    let toRemove = null;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon;
+      const automations = NL.get().automations;
+
+      document.title = t('appNav.automations') + ' · Boletim — Newsletter & E-mail marketing';
+
+      const visible =
+        filter === 'active' ? automations.filter((a) => a.active) : filter === 'paused' ? automations.filter((a) => !a.active) : automations;
+
+      const totalSent = automations.reduce((total, a) => total + Query.automationSent(a), 0);
+      const totalOpened = automations.reduce((total, a) => total + a.steps.reduce((s, st) => s + st.opened, 0), 0);
+      const activeCount = automations.filter((a) => a.active).length;
+
+      const header = UI.pageHeader({ title: t('automations.title'), subtitle: t('automations.subtitle') });
+
+      const kpis =
+        '<div class="grid gap-4 sm:grid-cols-3">' +
+        UI.kpiCard({ title: t('automations.activeCount'), value: activeCount + '/' + automations.length, icon: 'repeat', accent: 'success', hint: t('automations.activeHint') }) +
+        UI.kpiCard({ title: t('automations.totalSent'), value: UI.fmtNumber(totalSent), icon: 'send', accent: 'brand', hint: t('automations.totalSentHint') }) +
+        UI.kpiCard({
+          title: t('metrics.openRate'),
+          value: UI.fmtRate(totalSent > 0 ? totalOpened / totalSent : null),
+          icon: 'mail-open', accent: 'info', hint: t('automations.openHint'),
+        }) +
+        '</div>';
+
+      const filters =
+        '<div class="mt-6 mb-5 flex flex-wrap gap-2">' +
+        [
+          { value: ALL, label: t('common.all') },
+          { value: 'active', label: t('automations.active') },
+          { value: 'paused', label: t('automations.paused') },
+        ]
+          .map((option) =>
+            '<button type="button" data-action="pick-filter" data-filter-value="' + option.value + '" class="inline-flex h-9 items-center rounded-lg px-4 text-sm font-medium transition ' +
+            (filter === option.value ? 'bg-brand-500 text-white' : 'border border-themed text-body hover:bg-gray-50 dark:hover:bg-gray-800') + '">' +
+            option.label + '</button>'
+          )
+          .join('') +
+        '</div>';
+
+      const list =
+        visible.length === 0
+          ? '<div class="surface-card rounded-2xl border">' +
+            UI.emptyState({
+              icon: 'repeat', title: t('automations.emptyTitle'), description: t('automations.emptyDesc'),
+              action:
+                '<button type="button" data-action="clear-filters" class="inline-flex h-10 items-center gap-2 rounded-lg border border-themed px-4 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+                icon('refresh-cw', { size: 16 }) + t('archive.clear') + '</button>',
+            }) + '</div>'
+          : '<div class="space-y-6">' + visible.map((a) => UI.automationFlow(a, { removable: true })).join('') + '</div>';
+
+      const removeModal = UI.modal('modal-remove-automation', {
+        size: 'sm',
+        title: t('automations.removeTitle'),
+        body: '<p class="text-sm text-muted">' + t('automations.removeDesc') + '</p>',
+        footer:
+          '<button type="button" data-modal-close class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+          t('common.cancel') + '</button>' +
+          '<button type="button" data-action="confirm-remove-automation" class="rounded-lg bg-error-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-error-600">' +
+          t('common.remove') + '</button>',
+      });
+
+      document.getElementById('page').innerHTML = header + kpis + filters + list + removeModal;
+    };
+
+    window.onAction = function (action, trigger) {
+      const t = UI.t;
+      if (action === 'pick-filter') {
+        filter = trigger.getAttribute('data-filter-value');
+        window.renderPage();
+      } else if (action === 'clear-filters') {
+        filter = ALL;
+        window.renderPage();
+      } else if (action === 'toggle-automation') {
+        const id = Number(trigger.getAttribute('data-id'));
+        const automation = NL.get().automations.find((a) => a.id === id);
+        NL.toggleAutomation(id);
+        if (automation) UI.notify(automation.active ? t('automations.pausedToast') : t('automations.activatedToast'), 'success');
+        window.renderPage();
+      } else if (action === 'remove-automation') {
+        toRemove = Number(trigger.getAttribute('data-id'));
+        UI.openModal('modal-remove-automation');
+      } else if (action === 'confirm-remove-automation') {
+        if (toRemove !== null) NL.removeAutomation(toRemove);
+        toRemove = null;
+        UI.closeModal('modal-remove-automation');
+        UI.notify(t('automations.removed'), 'success');
+        window.renderPage();
+      }
+    };
+
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('[data-modal-close]')) toRemove = null;
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

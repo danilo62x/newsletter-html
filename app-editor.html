@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Editor de campanha — Boletim</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/nl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    // O parâmetro de rota do React (/app/campanhas/:id) vem da query string.
+    const params = new URLSearchParams(window.location.search);
+    const rawId = params.get('id');
+    const isNew = !rawId || rawId === 'nova';
+
+    const TABS = ['content', 'recipients', 'subject', 'schedule'];
+    const TAB_ICON = { content: 'file-text', recipients: 'users', subject: 'type', schedule: 'calendar' };
+    const MODES = ['agora', 'agendar', 'recorrente'];
+    const RECURRENCES = ['semanal', 'quinzenal', 'mensal'];
+    const MODE_ICON = { agora: 'send', agendar: 'clock', recorrente: 'repeat' };
+
+    let tab = 0;
+
+    // Carrega o rascunho da campanha aberta (ou começa uma nova).
+    (function bootstrapDraft() {
+      const existing = isNew ? undefined : Query.campaignById(NL.get().campaigns, Number(rawId));
+      if (isNew || !existing) NLEditor.startNew();
+      else NLEditor.loadFrom(existing);
+    })();
+
+    function currentCampaign() {
+      return isNew ? undefined : Query.campaignById(NL.get().campaigns, Number(rawId));
+    }
+
+    /** Contagem de destinatários: filtro de verdade sobre a lista ativa. */
+    function recipientsOfDraft() {
+      const st = NL.get();
+      const active = Query.activeSubscribers(st.subscribers);
+      const draft = NLEditor.get();
+      const segment = st.segments.find((s) => s.id === draft.segmentId);
+      return segment ? Query.segmentMembers(active, segment.conditions) : active;
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = NL.get();
+      const draft = NLEditor.get();
+      const existing = currentCampaign();
+
+      document.title = (draft.title || t('editor.newTitle')) + ' · Boletim — Newsletter & E-mail marketing';
+
+      const header = UI.pageHeader({
+        title: draft.title || t('editor.newTitle'),
+        subtitle: t('editor.subtitle'),
+        crumbs: [
+          { label: t('appNav.campaigns'), href: 'app-campanhas.html', icon: 'send' },
+          { label: draft.title || t('editor.newTitle') },
+        ],
+        action:
+          '<div class="flex flex-wrap items-center gap-2">' +
+          (existing ? UI.campaignPill(existing) : '') +
+          '<button type="button" data-action="save" class="inline-flex h-10 items-center gap-2 rounded-lg border border-themed px-4 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+          icon('check', { size: 16 }) + t('common.save') + '</button>' +
+          '<button type="button" data-action="send" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+          icon('send', { size: 16 }) + t('editor.sendNow') + '</button></div>',
+      });
+
+      const dirtyWarning = NLEditor.isDirty()
+        ? '<p class="mb-4 flex items-center gap-2 rounded-lg bg-warning-50 px-4 py-2.5 text-xs text-warning-700 dark:bg-warning-500/15 dark:text-warning-500">' +
+          icon('alert-circle', { size: 14 }) + t('editor.unsaved') + '</p>'
+        : '';
+
+      const tabs = UI.tabBar(TABS.map((tb) => ({ label: t('editor.tabs.' + tb), icon: TAB_ICON[tb] })), tab);
+
+      document.getElementById('page').innerHTML = header + dirtyWarning + tabs + '<div id="tab-panel"></div>';
+      renderPanel();
+    };
+
+    function renderPanel() {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = NL.get();
+      const draft = NLEditor.get();
+      const existing = currentCampaign();
+      const panel = document.getElementById('tab-panel');
+      const control = 'focus-ring w-full rounded-lg border border-themed bg-transparent px-3.5 py-2.5 text-sm text-body placeholder:text-muted';
+      const name = TABS[tab];
+
+      if (name === 'content') {
+        const seriesList = Query.allSeries(st.campaigns);
+        panel.innerHTML =
+          '<div class="grid gap-6 xl:grid-cols-2">' +
+          '<div class="surface-card min-w-0 rounded-2xl border p-5 shadow-theme-sm md:p-6"><div class="space-y-4">' +
+          '<label class="block"><span class="mb-1.5 block text-sm font-medium text-heading">' + t('editor.titleLabel') + '</span>' +
+          '<input data-draft="title" value="' + esc(draft.title) + '" class="' + control + '" placeholder="' + esc(t('editor.titlePlaceholder')) + '"/></label>' +
+          '<div class="grid gap-4 sm:grid-cols-2">' +
+          '<label class="block"><span class="mb-1.5 block text-sm font-medium text-heading">' + t('editor.series') + '</span>' +
+          '<select data-draft="series" class="' + control + '"><option value="">' + t('editor.noSeries') + '</option>' +
+          seriesList.map((s) => '<option value="' + esc(s) + '" ' + (s === draft.series ? 'selected' : '') + '>' + esc(s) + '</option>').join('') +
+          '</select></label>' +
+          '<label class="block"><span class="mb-1.5 block text-sm font-medium text-heading">' + t('editor.tags') + '</span>' +
+          '<input data-draft="tags" value="' + esc(draft.tags.join(', ')) + '" class="' + control + '" placeholder="' + esc(t('editor.tagsPlaceholder')) + '"/></label>' +
+          '</div></div>' +
+          '<div class="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-themed py-3 text-xs text-muted" id="body-stats"></div>' +
+          '<div class="mt-6" id="block-editor"></div></div>' +
+          '<div class="min-w-0"><div class="surface-card rounded-2xl border p-5 shadow-theme-sm md:p-6">' +
+          '<h2 class="mb-4 text-base font-semibold text-heading">' + t('editor.preview.title') + '</h2>' +
+          '<div id="device-preview"></div></div></div></div>';
+
+        renderStats();
+        renderBlockEditor();
+        renderPreview();
+        bindDraftFields();
+        return;
+      }
+
+      if (name === 'recipients') {
+        const active = Query.activeSubscribers(st.subscribers);
+        const recipients = recipientsOfDraft();
+        panel.innerHTML =
+          '<div class="grid gap-6 lg:grid-cols-3">' +
+          '<div class="surface-card min-w-0 rounded-2xl border p-5 shadow-theme-sm md:p-6 lg:col-span-2">' +
+          '<h2 class="text-base font-semibold text-heading">' + t('editor.recipients.title') + '</h2>' +
+          '<p class="mt-1 text-sm text-muted">' + t('editor.recipients.desc') + '</p>' +
+          '<div class="mt-5 space-y-3">' +
+          '<button type="button" data-action="pick-segment" data-segment="" class="flex w-full items-center gap-3 rounded-xl border p-4 text-left transition ' +
+          (draft.segmentId === null ? 'border-brand-500 bg-brand-50/50 dark:bg-brand-500/10' : 'border-themed') + '">' +
+          '<span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500 dark:bg-brand-500/15">' + icon('users', { size: 18 }) + '</span>' +
+          '<span class="min-w-0 flex-1"><span class="block text-sm font-medium text-heading">' + t('campaigns.allSubscribers') + '</span>' +
+          '<span class="block text-xs text-muted">' + t('editor.recipients.allDesc') + '</span></span>' +
+          '<span class="shrink-0 text-sm font-semibold text-heading">' + UI.fmtNumber(active.length) + '</span></button>' +
+          st.segments.map((segment) => {
+            const count = Query.segmentMembers(active, segment.conditions).length;
+            const selected = draft.segmentId === segment.id;
+            return (
+              '<button type="button" data-action="pick-segment" data-segment="' + segment.id + '" class="flex w-full items-center gap-3 rounded-xl border p-4 text-left transition ' +
+              (selected ? 'border-brand-500 bg-brand-50/50 dark:bg-brand-500/10' : 'border-themed') + '">' +
+              '<span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-white" style="background-color:' + esc(segment.color) + '">' +
+              icon('filter', { size: 18 }) + '</span>' +
+              '<span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium text-heading">' + esc(segment.name) + '</span>' +
+              '<span class="block text-xs text-muted">' + t('segments.conditionCount', { count: segment.conditions.length }) + '</span></span>' +
+              '<span class="shrink-0 text-sm font-semibold text-heading">' + UI.fmtNumber(count) + '</span></button>'
+            );
+          }).join('') +
+          '</div>' +
+          '<a href="app-segmentos.html" class="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-brand-500">' +
+          icon('plus', { size: 15 }) + t('editor.recipients.manage') + '</a></div>' +
+
+          '<div class="surface-card min-w-0 rounded-2xl border p-5 shadow-theme-sm md:p-6">' +
+          '<h2 class="text-base font-semibold text-heading">' + t('editor.recipients.estimate') + '</h2>' +
+          '<p class="mt-4 text-title-md font-bold text-brand-500">' + UI.fmtNumber(recipients.length) + '</p>' +
+          '<p class="text-sm text-muted">' + t('editor.recipients.people') + '</p>' +
+          '<div class="mt-5 flex flex-wrap gap-1.5">' +
+          recipients.slice(0, 10).map((s) => UI.avatar({ src: s.avatar, name: s.name, size: 'xs' })).join('') +
+          (recipients.length > 10
+            ? '<span class="flex h-7 items-center rounded-full bg-gray-100 px-2 text-[10px] font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300">+' + (recipients.length - 10) + '</span>'
+            : '') +
+          '</div>' +
+          (recipients.length === 0
+            ? '<p class="mt-5 rounded-lg bg-warning-50 px-3 py-2 text-xs text-warning-700 dark:bg-warning-500/15 dark:text-warning-500">' + t('editor.recipients.empty') + '</p>'
+            : '') +
+          '</div></div>';
+        return;
+      }
+
+      if (name === 'subject') {
+        const subjects = draft.abEnabled && draft.subjectB ? [draft.subject, draft.subjectB] : [draft.subject];
+        panel.innerHTML =
+          '<div class="grid gap-6 lg:grid-cols-3">' +
+          '<div class="surface-card min-w-0 space-y-5 rounded-2xl border p-5 shadow-theme-sm md:p-6 lg:col-span-2">' +
+          '<label class="block"><span class="mb-1.5 block text-sm font-medium text-heading">' + t('editor.subject.label') + '</span>' +
+          '<input data-draft="subject" value="' + esc(draft.subject) + '" maxlength="120" class="' + control + '" placeholder="' + esc(t('editor.subject.placeholder')) + '"/>' +
+          '<span class="mt-1 block text-xs text-muted" data-subject-counter>' + t('editor.subject.counter', { count: draft.subject.length }) + '</span></label>' +
+
+          '<label class="block"><span class="mb-1.5 block text-sm font-medium text-heading">' + t('editor.preheader.label') + '</span>' +
+          '<input data-draft="preheader" value="' + esc(draft.preheader) + '" maxlength="160" class="' + control + '" placeholder="' + esc(t('editor.preheader.placeholder')) + '"/>' +
+          '<span class="mt-1 block text-xs text-muted">' + t('editor.preheader.hint') + '</span></label>' +
+
+          '<div class="rounded-xl border border-themed p-4"><div class="flex items-start justify-between gap-4"><div class="min-w-0">' +
+          '<p class="flex items-center gap-2 text-sm font-medium text-heading">' + icon('split', { size: 16, className: 'text-brand-500' }) + t('editor.ab.title') + '</p>' +
+          '<p class="mt-0.5 text-xs text-muted">' + t('editor.ab.desc') + '</p></div>' +
+          UI.switchToggle(draft.abEnabled, 'data-action="toggle-ab"') + '</div>' +
+          (draft.abEnabled
+            ? '<div class="mt-4 space-y-3"><div class="rounded-lg border border-themed p-3">' +
+              '<span class="text-[11px] font-bold text-muted">A</span>' +
+              '<p class="mt-1 text-sm text-body">' + esc(draft.subject || t('editor.preview.noSubject')) + '</p></div>' +
+              '<label class="block"><span class="mb-1.5 block text-[11px] font-bold text-muted">B</span>' +
+              '<input data-draft="subjectB" value="' + esc(draft.subjectB) + '" maxlength="120" class="' + control + '" placeholder="' + esc(t('editor.ab.placeholder')) + '"/></label>' +
+              '<p class="text-xs text-muted">' + t('editor.ab.hint') + '</p></div>'
+            : '') +
+          '</div>' +
+          (existing && existing.subjectB && existing.status === 'enviada'
+            ? '<div><h3 class="mb-3 text-sm font-semibold text-heading">' + t('editor.ab.results') + '</h3>' + UI.abTestCompare(existing, true) + '</div>'
+            : '') +
+          '</div>' +
+
+          '<div class="surface-card min-w-0 rounded-2xl border p-5 shadow-theme-sm md:p-6">' +
+          '<h2 class="text-base font-semibold text-heading">' + t('editor.subject.inbox') + '</h2>' +
+          '<p class="mt-1 text-xs text-muted">' + t('editor.subject.inboxHint') + '</p>' +
+          '<div class="mt-4 space-y-3">' +
+          subjects.map((sj, i) =>
+            '<div class="rounded-xl border border-themed p-3"><div class="flex items-center gap-2">' +
+            '<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-500 text-[11px] font-bold text-white">' +
+            esc(st.publication.senderName.charAt(0)) + '</span>' +
+            '<span class="min-w-0 flex-1 truncate text-xs font-medium text-heading">' + esc(st.publication.senderName) + '</span>' +
+            (draft.abEnabled ? UI.badge(i === 0 ? 'A' : 'B', 'gray') : '') + '</div>' +
+            '<p class="mt-2 truncate text-sm font-semibold text-heading">' + esc(sj || t('editor.preview.noSubject')) + '</p>' +
+            '<p class="truncate text-xs text-muted">' + esc(draft.preheader) + '</p></div>'
+          ).join('') +
+          '</div></div></div>';
+
+        bindDraftFields();
+        return;
+      }
+
+      // Agendar
+      const recipients = recipientsOfDraft();
+      const checklist = [
+        { key: 'subject', ok: draft.subject.trim().length > 0 },
+        { key: 'preheader', ok: draft.preheader.trim().length > 0 },
+        { key: 'body', ok: Query.blockWords(draft.blocks) > 20 },
+        { key: 'recipients', ok: recipients.length > 0 },
+      ];
+
+      panel.innerHTML =
+        '<div class="grid gap-6 lg:grid-cols-3">' +
+        '<div class="surface-card min-w-0 rounded-2xl border p-5 shadow-theme-sm md:p-6 lg:col-span-2">' +
+        '<h2 class="text-base font-semibold text-heading">' + t('editor.schedule.title') + '</h2>' +
+        '<p class="mt-1 text-sm text-muted">' + t('editor.schedule.desc') + '</p>' +
+        '<div class="mt-5 grid gap-3 sm:grid-cols-3">' +
+        MODES.map((mode) =>
+          '<button type="button" data-action="pick-mode" data-mode="' + mode + '" class="rounded-xl border p-4 text-left transition ' +
+          (draft.scheduleMode === mode ? 'border-brand-500 bg-brand-50/50 dark:bg-brand-500/10' : 'border-themed hover:border-brand-300') + '">' +
+          icon(MODE_ICON[mode], { size: 18, className: 'text-brand-500' }) +
+          '<p class="mt-2 text-sm font-medium text-heading">' + t('editor.schedule.modes.' + mode) + '</p>' +
+          '<p class="mt-0.5 text-xs text-muted">' + t('editor.schedule.modeHints.' + mode) + '</p></button>'
+        ).join('') +
+        '</div>' +
+        (draft.scheduleMode !== 'agora'
+          ? '<label class="mt-5 block"><span class="mb-1.5 block text-sm font-medium text-heading">' + t('editor.schedule.when') + '</span>' +
+            '<input type="datetime-local" data-draft="scheduledAt" value="' + esc(draft.scheduledAt) + '" class="' + control + '"/></label>'
+          : '') +
+        (draft.scheduleMode === 'recorrente'
+          ? '<div class="mt-4"><span class="mb-2 block text-sm font-medium text-heading">' + t('editor.schedule.repeat') + '</span>' +
+            '<div class="flex flex-wrap gap-2">' +
+            RECURRENCES.map((r) =>
+              '<button type="button" data-action="pick-recurrence" data-recurrence="' + r + '" class="inline-flex h-10 items-center rounded-lg px-4 text-sm font-medium transition ' +
+              (draft.recurrence === r ? 'bg-brand-500 text-white' : 'border border-themed text-body hover:bg-gray-50 dark:hover:bg-gray-800') + '">' +
+              t('editor.schedule.recurrences.' + r) + '</button>'
+            ).join('') +
+            '</div></div>'
+          : '') +
+        '<div class="mt-6 flex flex-wrap gap-3 border-t border-themed pt-5">' +
+        (draft.scheduleMode === 'agora'
+          ? '<button type="button" data-action="send" class="inline-flex h-11 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            icon('send', { size: 16 }) + t('editor.sendTo', { count: recipients.length }) + '</button>'
+          : '<button type="button" data-action="schedule" class="inline-flex h-11 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            icon('clock', { size: 16 }) + t('editor.scheduleCta') + '</button>') +
+        '<button type="button" data-action="save" class="inline-flex h-11 items-center gap-2 rounded-lg border border-themed px-5 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+        t('editor.saveDraft') + '</button></div></div>' +
+
+        '<div class="surface-card min-w-0 rounded-2xl border p-5 shadow-theme-sm md:p-6">' +
+        '<h2 class="text-base font-semibold text-heading">' + t('editor.checklist.title') + '</h2>' +
+        '<ul class="mt-4 space-y-3">' +
+        checklist.map((item) =>
+          '<li class="flex items-start gap-2.5">' +
+          icon(item.ok ? 'check-circle' : 'alert-circle', { size: 16, className: 'mt-0.5 shrink-0 ' + (item.ok ? 'text-success-500' : 'text-warning-500') }) +
+          '<span class="text-sm ' + (item.ok ? 'text-body' : 'text-muted') + '">' + t('editor.checklist.' + item.key) + '</span></li>'
+        ).join('') +
+        '</ul></div></div>';
+
+      bindDraftFields();
+    }
+
+    function renderStats() {
+      const t = UI.t, icon = UI.icon;
+      const el = document.getElementById('body-stats');
+      if (!el) return;
+      const draft = NLEditor.get();
+      const minutes = Query.readingMinutes(draft.blocks);
+      const words = Query.blockWords(draft.blocks);
+      el.innerHTML =
+        '<span class="inline-flex items-center gap-1.5">' + icon('clock', { size: 13 }) + t('common.readingMinutes', { count: minutes }) + '</span>' +
+        '<span class="inline-flex items-center gap-1.5">' + icon('type', { size: 13 }) + t('editor.words', { count: words }) + '</span>' +
+        '<span class="inline-flex items-center gap-1.5">' + icon('layers', { size: 13 }) + t('editor.blockCount', { count: draft.blocks.length }) + '</span>';
+    }
+
+    function renderPreview() {
+      const el = document.getElementById('device-preview');
+      if (!el) return;
+      const draft = NLEditor.get();
+      const publication = NL.get().publication;
+      el.innerHTML = UI.devicePreview(UI.campaignBody(draft.blocks, true), {
+        subject: draft.subject || draft.title,
+        preheader: draft.preheader,
+        senderName: publication.senderName,
+        senderEmail: publication.senderEmail,
+      });
+    }
+
+    function renderBlockEditor() {
+      const el = document.getElementById('block-editor');
+      if (!el) return;
+      UI.mountBlockEditor(el, {
+        blocks: NLEditor.get().blocks,
+        onChange: function (index, block, live) {
+          NLEditor.setBlock(index, block);
+          if (live) {
+            renderStats();
+            renderPreview();
+          } else {
+            renderStats();
+            renderBlockEditor();
+            renderPreview();
+          }
+        },
+        onAdd: function (block) {
+          NLEditor.addBlock(block);
+          renderStats();
+          renderBlockEditor();
+          renderPreview();
+        },
+        onRemove: function (index) {
+          NLEditor.removeBlock(index);
+          renderStats();
+          renderBlockEditor();
+          renderPreview();
+        },
+        onMove: function (index, direction) {
+          NLEditor.moveBlock(index, direction);
+          renderStats();
+          renderBlockEditor();
+          renderPreview();
+        },
+      });
+    }
+
+    /** Campos simples do rascunho: digitar atualiza a prévia sem repintar tudo. */
+    function bindDraftFields() {
+      document.querySelectorAll('[data-draft]').forEach((el) => {
+        const key = el.getAttribute('data-draft');
+        const evt = el.tagName === 'SELECT' || el.type === 'datetime-local' ? 'change' : 'input';
+        el.addEventListener(evt, () => {
+          if (key === 'tags') {
+            NLEditor.patch({ tags: el.value.split(',').map((s) => s.trim()).filter(Boolean) });
+          } else if (key === 'series') {
+            NLEditor.patch({ series: el.value || null });
+          } else {
+            const patch = {};
+            patch[key] = el.value;
+            NLEditor.patch(patch);
+          }
+          if (key === 'subject') {
+            const counter = document.querySelector('[data-subject-counter]');
+            if (counter) counter.textContent = UI.t('editor.subject.counter', { count: el.value.length });
+          }
+          renderPreview();
+        });
+      });
+    }
+
+    // ---- Persistência ------------------------------------------------------
+
+    function persist(status) {
+      const t = UI.t;
+      const draft = NLEditor.get();
+      const payload = {
+        title: draft.title.trim() || t('editor.untitled'),
+        subject: draft.subject.trim() || draft.title.trim() || t('editor.untitled'),
+        preheader: draft.preheader,
+        subjectB: draft.abEnabled && draft.subjectB.trim() ? draft.subjectB.trim() : null,
+        blocks: draft.blocks,
+        segmentId: draft.segmentId,
+        series: draft.series,
+        tags: draft.tags,
+        status: status || draft.status,
+        scheduledAt: status === 'agendada' ? NLEditor.fromLocalInput(draft.scheduledAt) : null,
+      };
+
+      if (draft.id === null) {
+        const created = NL.addCampaign(payload);
+        NLEditor.markClean();
+        window.history.replaceState(null, '', 'app-editor.html?id=' + created.id);
+        return created.id;
+      }
+      NL.updateCampaign(draft.id, payload);
+      NLEditor.markClean();
+      return draft.id;
+    }
+
+    window.onTabChange = function (index) {
+      tab = index;
+      window.renderPage();
+    };
+
+    window.onAction = function (action, trigger) {
+      const t = UI.t;
+      if (action === 'save') {
+        persist();
+        UI.notify(t('editor.saved'), 'success');
+        window.renderPage();
+      } else if (action === 'schedule') {
+        const id = persist('agendada');
+        NL.scheduleCampaign(id, NLEditor.fromLocalInput(NLEditor.get().scheduledAt));
+        UI.notify(t('editor.scheduled'), 'success');
+        window.renderPage();
+      } else if (action === 'send') {
+        const recipients = recipientsOfDraft();
+        if (recipients.length === 0) {
+          UI.notify(t('editor.noRecipients'), 'error');
+          return;
+        }
+        const id = persist();
+        const total = NL.sendCampaign(id);
+        UI.notify(t('editor.sent', { count: total }), 'success');
+        window.location.href = 'app-campanhas.html';
+      } else if (action === 'pick-segment') {
+        const value = trigger.getAttribute('data-segment');
+        NLEditor.patch({ segmentId: value === '' ? null : Number(value) });
+        renderPanel();
+      } else if (action === 'toggle-ab') {
+        NLEditor.toggleAb(!NLEditor.get().abEnabled);
+        renderPanel();
+      } else if (action === 'pick-mode') {
+        NLEditor.patch({ scheduleMode: trigger.getAttribute('data-mode') });
+        renderPanel();
+      } else if (action === 'pick-recurrence') {
+        NLEditor.patch({ recurrence: trigger.getAttribute('data-recurrence') });
+        renderPanel();
+      }
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

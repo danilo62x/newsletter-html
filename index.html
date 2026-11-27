@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Boletim — Newsletter &amp; E-mail marketing</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/nl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const BENEFITS = [
+      { key: 'weekly', icon: 'calendar' },
+      { key: 'depth', icon: 'file-text' },
+      { key: 'numbers', icon: 'bar-chart' },
+      { key: 'noise', icon: 'shield-check' },
+    ];
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = NL.get();
+
+      document.title = 'Boletim — Newsletter & E-mail marketing';
+
+      const issues = Query.publishedCampaigns(st.campaigns);
+      const latest = issues[0];
+      const recent = issues.slice(1, 7);
+      const active = Query.activeSubscribers(st.subscribers).length;
+      const openRate = Query.averageOpenRate(st.campaigns);
+
+      // Hero com a caixa de assinatura
+      const hero =
+        '<section class="relative overflow-hidden bg-gradient-to-br from-brand-600 via-brand-500 to-brand-700">' +
+        '<div class="absolute inset-0 -z-0 opacity-30">' +
+        '<div class="absolute -top-24 -right-24 h-96 w-96 rounded-full bg-white/20 blur-3xl"></div>' +
+        '<div class="absolute -bottom-32 -left-24 h-96 w-96 rounded-full bg-brand-900/40 blur-3xl"></div></div>' +
+        '<div class="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 md:py-28 lg:px-8"><div class="max-w-2xl">' +
+        '<span class="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white">' +
+        icon('send', { size: 14 }) + t('home.hero.badge', { count: issues.length }) + '</span>' +
+        '<h1 class="mt-5 text-3xl leading-tight font-bold text-white sm:text-title-md lg:text-title-lg">' + t('home.hero.title') + '</h1>' +
+        '<p class="mt-5 max-w-xl text-base text-white/85 sm:text-lg">' + t('home.hero.subtitle') + '</p>' +
+        '<div class="mt-8 max-w-xl" id="hero-subscribe"></div>' +
+        '<div class="mt-8 flex flex-wrap items-center gap-x-8 gap-y-3 text-sm text-white/85">' +
+        '<span class="inline-flex items-center gap-2">' + icon('users', { size: 16 }) + '<span data-live-readers>' + t('home.hero.readers', { count: active }) + '</span></span>' +
+        '<span class="inline-flex items-center gap-2">' + icon('mail-open', { size: 16 }) + t('home.hero.openRate', { rate: UI.fmtRate(openRate, 0) }) + '</span>' +
+        '<span class="inline-flex items-center gap-2">' + icon('x-circle', { size: 16 }) + t('home.hero.noSpam') + '</span>' +
+        '</div></div></div></section>';
+
+      // Última edição
+      const feature = latest
+        ? '<section class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">' +
+          '<div class="mb-6 flex flex-wrap items-end justify-between gap-3"><div class="min-w-0">' +
+          '<p class="text-xs font-semibold tracking-wider text-brand-500 uppercase">' + t('home.latest.eyebrow') + '</p>' +
+          '<h2 class="mt-1 text-2xl font-bold text-heading">' + t('home.latest.title') + '</h2></div>' +
+          '<a href="edicoes.html" class="inline-flex items-center gap-1.5 text-sm font-medium text-brand-500">' + t('home.latest.all') + icon('arrow-right', { size: 16 }) + '</a></div>' +
+          UI.issueCard(latest, 'feature') + '</section>'
+        : '';
+
+      // O que você recebe
+      const benefits =
+        '<section class="surface-card border-y border-themed"><div class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">' +
+        '<div class="mx-auto max-w-2xl text-center">' +
+        '<p class="text-xs font-semibold tracking-wider text-brand-500 uppercase">' + t('home.benefits.eyebrow') + '</p>' +
+        '<h2 class="mt-1 text-2xl font-bold text-heading sm:text-title-sm">' + t('home.benefits.title') + '</h2>' +
+        '<p class="mt-3 text-sm text-muted">' + t('home.benefits.subtitle') + '</p></div>' +
+        '<div class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">' +
+        BENEFITS.map((b) =>
+          '<div class="rounded-2xl border border-themed p-5">' +
+          '<span class="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/15">' + icon(b.icon, { size: 20 }) + '</span>' +
+          '<h3 class="mt-4 text-base font-semibold text-heading">' + t('home.benefits.' + b.key + '.title') + '</h3>' +
+          '<p class="mt-1.5 text-sm text-muted">' + t('home.benefits.' + b.key + '.desc') + '</p></div>'
+        ).join('') +
+        '</div></div></section>';
+
+      // Edições recentes
+      const recentSection = recent.length
+        ? '<section class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">' +
+          '<div class="mb-6 flex flex-wrap items-end justify-between gap-3"><div class="min-w-0">' +
+          '<p class="text-xs font-semibold tracking-wider text-brand-500 uppercase">' + t('home.recent.eyebrow') + '</p>' +
+          '<h2 class="mt-1 text-2xl font-bold text-heading">' + t('home.recent.title') + '</h2></div>' +
+          '<a href="edicoes.html" class="inline-flex items-center gap-1.5 text-sm font-medium text-brand-500">' + t('home.recent.all') + icon('arrow-right', { size: 16 }) + '</a></div>' +
+          '<div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">' + recent.map((c) => UI.issueCard(c)).join('') + '</div></section>'
+        : '';
+
+      // Números da lista
+      const numbers = [
+        { value: UI.fmtNumber(active), label: t('home.numbers.readers'), live: true },
+        { value: String(issues.length), label: t('home.numbers.issues') },
+        { value: UI.fmtRate(openRate, 0), label: t('home.numbers.openRate') },
+        { value: String(new Date().getFullYear() - Data.AUTHOR.since), label: t('home.numbers.years') },
+      ];
+      const numbersSection =
+        '<section class="surface-card border-y border-themed"><div class="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">' +
+        '<div class="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">' +
+        numbers.map((item) =>
+          '<div class="text-center"><p class="text-title-sm font-bold text-brand-500"' + (item.live ? ' data-live-readers-num' : '') + '>' + esc(item.value) + '</p>' +
+          '<p class="mt-1 text-sm text-muted">' + esc(item.label) + '</p></div>'
+        ).join('') +
+        '</div></div></section>';
+
+      // Depoimentos
+      const testimonials =
+        '<section class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8"><div class="mx-auto max-w-2xl text-center">' +
+        '<p class="text-xs font-semibold tracking-wider text-brand-500 uppercase">' + t('home.testimonials.eyebrow') + '</p>' +
+        '<h2 class="mt-1 text-2xl font-bold text-heading sm:text-title-sm">' + t('home.testimonials.title') + '</h2></div>' +
+        '<div class="mt-10 grid gap-6 lg:grid-cols-3">' +
+        Data.TESTIMONIALS.map((item) =>
+          '<figure class="surface-card rounded-2xl border p-6 shadow-theme-sm">' + icon('quote', { size: 22, className: 'text-brand-300' }) +
+          '<blockquote class="mt-3 text-sm leading-relaxed text-body">' + t('home.testimonials.' + item.key + '.text') + '</blockquote>' +
+          '<figcaption class="mt-5 flex items-center gap-3">' + UI.avatar({ src: item.avatar, name: item.name, size: 'sm' }) +
+          '<span class="min-w-0"><span class="block truncate text-sm font-semibold text-heading">' + esc(item.name) + '</span>' +
+          '<span class="block truncate text-xs text-muted">' + t('home.testimonials.' + item.key + '.role') + '</span></span></figcaption></figure>'
+        ).join('') +
+        '</div></section>';
+
+      // Chamada final
+      const cta =
+        '<section class="mx-auto max-w-7xl px-4 pb-20 sm:px-6 lg:px-8">' +
+        '<div class="rounded-3xl bg-gradient-to-br from-brand-600 to-brand-800 px-6 py-12 text-center md:px-12">' +
+        '<h2 class="text-2xl font-bold text-white sm:text-title-sm">' + t('home.cta.title') + '</h2>' +
+        '<p class="mx-auto mt-3 max-w-xl text-sm text-white/85">' + t('home.cta.subtitle') + '</p>' +
+        '<div class="mx-auto mt-8 max-w-lg" id="cta-subscribe"></div>' +
+        '<a href="assinar.html" class="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-white underline">' + t('home.cta.plans') + icon('arrow-right', { size: 16 }) + '</a>' +
+        '</div></section>';
+
+      document.getElementById('page').innerHTML = hero + feature + benefits + recentSection + numbersSection + testimonials + cta;
+
+      UI.mountSubscribeBox(document.getElementById('hero-subscribe'), { variant: 'hero' });
+      UI.mountSubscribeBox(document.getElementById('cta-subscribe'), { variant: 'hero' });
+    };
+
+    // A caixa de assinatura grava no store de verdade: os números da lista
+    // acompanham na hora, sem repintar a caixa (que guarda o próprio estado).
+    NL.subscribe((st) => {
+      const active = Query.activeSubscribers(st.subscribers).length;
+      const label = document.querySelector('[data-live-readers]');
+      const num = document.querySelector('[data-live-readers-num]');
+      if (label) label.textContent = UI.t('home.hero.readers', { count: active });
+      if (num) num.textContent = UI.fmtNumber(active);
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

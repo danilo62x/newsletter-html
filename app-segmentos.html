@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Segmentos — Boletim</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/nl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const COLORS = ['#465fff', '#12b76a', '#f79009', '#0ba5ec', '#f04438', '#7592ff'];
+
+    let editing = null;
+    let toRemove = null;
+
+    function blank() {
+      return { id: null, name: '', color: COLORS[0], conditions: [UI.defaultCondition()] };
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = NL.get();
+      const segments = st.segments, subscribers = st.subscribers;
+
+      document.title = t('appNav.segments') + ' · Boletim — Newsletter & E-mail marketing';
+
+      const active = Query.activeSubscribers(subscribers);
+
+      const newBtn =
+        '<button type="button" data-action="new-segment" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+        icon('plus', { size: 16 }) + t('segments.new') + '</button>';
+
+      const header = UI.pageHeader({ title: t('segments.title'), subtitle: t('segments.subtitle'), action: newBtn });
+
+      const grid =
+        segments.length === 0
+          ? '<div class="surface-card rounded-2xl border">' +
+            UI.emptyState({ icon: 'filter', title: t('segments.emptyTitle'), description: t('segments.emptyDesc'), action: newBtn }) + '</div>'
+          : '<div class="grid gap-6 lg:grid-cols-2">' +
+            segments.map((segment) => {
+              // A contagem é sempre um filtro de verdade sobre a lista ativa.
+              const members = Query.segmentMembers(active, segment.conditions);
+              const share = active.length ? Math.round((members.length / active.length) * 100) : 0;
+              return (
+                '<div class="surface-card rounded-2xl border p-5 shadow-theme-sm md:p-6">' +
+                '<div class="flex items-start justify-between gap-3"><div class="flex min-w-0 items-start gap-3">' +
+                '<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white" style="background-color:' + esc(segment.color) + '">' +
+                icon('filter', { size: 20 }) + '</span>' +
+                '<div class="min-w-0"><h2 class="truncate text-base font-semibold text-heading">' + esc(segment.name) + '</h2>' +
+                '<p class="mt-0.5 text-xs text-muted">' + t('segments.conditionCount', { count: segment.conditions.length }) + '</p></div></div>' +
+                '<div class="flex shrink-0 items-center gap-1">' +
+                '<button type="button" data-action="edit-segment" data-id="' + segment.id +
+                '" class="flex h-9 w-9 items-center justify-center rounded-lg border border-themed text-muted transition hover:text-brand-500" aria-label="' +
+                t('common.edit') + '">' + icon('edit', { size: 15 }) + '</button>' +
+                '<button type="button" data-action="remove-segment" data-id="' + segment.id +
+                '" class="flex h-9 w-9 items-center justify-center rounded-lg border border-themed text-muted transition hover:text-error-500" aria-label="' +
+                t('common.remove') + '">' + icon('trash', { size: 15 }) + '</button></div></div>' +
+                '<div class="mt-5 flex items-end justify-between gap-3"><div class="min-w-0">' +
+                '<p class="text-title-sm font-bold text-heading">' + UI.fmtNumber(members.length) + '</p>' +
+                '<p class="text-xs text-muted">' + t('segments.people', { share: share }) + '</p></div>' +
+                '<div class="flex -space-x-2">' +
+                members.slice(0, 5).map((s) => '<span class="rounded-full ring-2 ring-white dark:ring-gray-dark">' + UI.avatar({ src: s.avatar, name: s.name, size: 'xs' }) + '</span>').join('') +
+                '</div></div>' +
+                '<div class="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">' +
+                '<div class="h-full rounded-full" style="width:' + share + '%;background-color:' + esc(segment.color) + '"></div></div>' +
+                '<ul class="mt-4 space-y-1.5">' +
+                segment.conditions.map((c) =>
+                  '<li class="flex items-center gap-2 text-xs text-muted">' + icon('corner-down-right', { size: 13, className: 'text-gray-400' }) +
+                  '<span class="truncate">' + t('segments.fields.' + c.field) + ' · ' + t('segments.operators.' + c.operator) + ' · ' +
+                  '<span class="font-medium text-body">' + esc(c.value) + '</span></span></li>'
+                ).join('') +
+                '</ul></div>'
+              );
+            }).join('') +
+            '</div>';
+
+      const editModal = UI.modal('modal-segment', {
+        size: 'xl',
+        title: editing && editing.id === null ? t('segments.new') : t('segments.edit'),
+        subtitle: t('segments.modalSubtitle'),
+        body: '<div id="segment-form"></div>',
+        footer:
+          '<button type="button" data-modal-close class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+          t('common.cancel') + '</button>' +
+          '<button type="button" data-action="save-segment" class="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-600">' +
+          t('common.save') + '</button>',
+      });
+
+      const removeModal = UI.modal('modal-remove-segment', {
+        size: 'sm',
+        title: t('segments.removeTitle'),
+        body: '<p class="text-sm text-muted">' + t('segments.removeDesc') + '</p>',
+        footer:
+          '<button type="button" data-modal-close class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+          t('common.cancel') + '</button>' +
+          '<button type="button" data-action="confirm-remove-segment" class="rounded-lg bg-error-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-error-600">' +
+          t('common.remove') + '</button>',
+      });
+
+      document.getElementById('page').innerHTML = header + grid + editModal + removeModal;
+
+      if (editing) renderEditor();
+    };
+
+    function renderEditor() {
+      const t = UI.t, esc = UI.esc;
+      const host = document.getElementById('segment-form');
+      if (!host || !editing) return;
+
+      host.innerHTML =
+        '<div class="space-y-5"><div class="grid gap-4 sm:grid-cols-[1fr_auto]">' +
+        '<label class="block"><span class="mb-1.5 block text-sm font-medium text-heading">' + t('segments.name') + '</span>' +
+        '<input data-seg-name value="' + esc(editing.name) + '" class="focus-ring w-full rounded-lg border border-themed bg-transparent px-3.5 py-2.5 text-sm text-body placeholder:text-muted" placeholder="' +
+        esc(t('segments.namePlaceholder')) + '"/></label>' +
+        '<div><span class="mb-1.5 block text-sm font-medium text-heading">' + t('segments.color') + '</span>' +
+        '<div class="flex gap-2">' +
+        COLORS.map((c) =>
+          '<button type="button" data-seg-color="' + c + '" aria-label="' + c + '" class="h-9 w-9 rounded-lg border-2 transition ' +
+          (editing.color === c ? 'border-heading' : 'border-transparent') + '" style="background-color:' + c + '"></button>'
+        ).join('') +
+        '</div></div></div>' +
+        '<div id="segment-builder"></div></div>';
+
+      host.querySelector('[data-seg-name]').addEventListener('input', (e) => {
+        editing.name = e.target.value;
+      });
+      host.querySelectorAll('[data-seg-color]').forEach((btn) =>
+        btn.addEventListener('click', () => {
+          editing.color = btn.getAttribute('data-seg-color');
+          renderEditor();
+        })
+      );
+
+      UI.mountSegmentBuilder(document.getElementById('segment-builder'), {
+        conditions: editing.conditions,
+        subscribers: NL.get().subscribers,
+        onChange: (conditions) => {
+          editing.conditions = conditions;
+        },
+      });
+
+      UI.openModal('modal-segment');
+    }
+
+    window.onAction = function (action, trigger) {
+      const t = UI.t;
+      if (action === 'new-segment') {
+        editing = blank();
+        window.renderPage();
+      } else if (action === 'edit-segment') {
+        const segment = NL.get().segments.find((s) => s.id === Number(trigger.getAttribute('data-id')));
+        if (!segment) return;
+        editing = {
+          id: segment.id,
+          name: segment.name,
+          color: segment.color,
+          conditions: segment.conditions.map((c) => Object.assign({}, c)),
+        };
+        window.renderPage();
+      } else if (action === 'save-segment') {
+        if (!editing) return;
+        const name = editing.name.trim() || t('segments.untitled');
+        if (editing.id === null) {
+          NL.addSegment({ name: name, color: editing.color, conditions: editing.conditions });
+          UI.notify(t('segments.created'), 'success');
+        } else {
+          NL.updateSegment(editing.id, { name: name, color: editing.color, conditions: editing.conditions });
+          UI.notify(t('segments.updated'), 'success');
+        }
+        editing = null;
+        UI.closeModal('modal-segment');
+        window.renderPage();
+      } else if (action === 'remove-segment') {
+        toRemove = Number(trigger.getAttribute('data-id'));
+        UI.openModal('modal-remove-segment');
+      } else if (action === 'confirm-remove-segment') {
+        if (toRemove !== null) NL.removeSegment(toRemove);
+        toRemove = null;
+        UI.closeModal('modal-remove-segment');
+        UI.notify(t('segments.removed'), 'success');
+        window.renderPage();
+      }
+    };
+
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('[data-modal-close]')) {
+        editing = null;
+        toRemove = null;
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

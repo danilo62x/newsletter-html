@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Arquivo — Boletim</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/nl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const ALL = '__all__';
+    let term = '';
+    let series = ALL;
+    let tag = ALL;
+
+    function monthLabel(year, month) {
+      const l = UI.lang();
+      const locale = l === 'pt-BR' ? 'pt-BR' : l === 'es' ? 'es-ES' : 'en-US';
+      return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(new Date(year, month, 1));
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      document.title = t('archive.title') + ' · Boletim — Newsletter & E-mail marketing';
+
+      const published = Query.publishedCampaigns(NL.get().campaigns);
+      const seriesList = Query.allSeries(published);
+      const tagList = Query.allCampaignTags(published);
+
+      let filtered = Query.searchCampaigns(published, term);
+      if (series !== ALL) filtered = filtered.filter((c) => c.series === series);
+      if (tag !== ALL) filtered = filtered.filter((c) => c.tags.indexOf(tag) !== -1);
+      const groups = Query.groupByMonth(filtered);
+
+      const selectClass = 'focus-ring h-11 rounded-lg border border-themed bg-transparent px-3 text-sm text-body';
+      const dirty = term || series !== ALL || tag !== ALL;
+
+      const clearBtn =
+        '<button type="button" data-action="clear-filters" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+        icon('refresh-cw', { size: 16 }) + t('archive.clear') + '</button>';
+
+      document.getElementById('page').innerHTML =
+        '<div class="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8">' +
+        '<header class="max-w-2xl"><h1 class="text-title-sm font-bold text-heading">' + t('archive.title') + '</h1>' +
+        '<p class="mt-3 text-sm text-muted">' + t('archive.subtitle', { count: published.length }) + '</p></header>' +
+
+        '<div class="mt-8 flex flex-col gap-3 lg:flex-row lg:items-center">' +
+        '<div class="relative w-full lg:max-w-sm">' +
+        '<span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">' + icon('search', { size: 16 }) + '</span>' +
+        '<input data-archive-search value="' + esc(term) + '" placeholder="' + esc(t('archive.searchPlaceholder')) +
+        '" class="focus-ring h-11 w-full rounded-lg border border-themed bg-transparent pr-3 pl-9 text-sm text-body placeholder:text-muted"/></div>' +
+        '<div class="flex flex-wrap gap-3">' +
+        '<select data-archive-series class="' + selectClass + '" aria-label="' + esc(t('archive.series')) + '">' +
+        '<option value="' + ALL + '">' + t('archive.allSeries') + '</option>' +
+        seriesList.map((s) => '<option value="' + esc(s) + '" ' + (s === series ? 'selected' : '') + '>' + esc(s) + '</option>').join('') +
+        '</select>' +
+        '<select data-archive-tag class="' + selectClass + '" aria-label="' + esc(t('archive.tag')) + '">' +
+        '<option value="' + ALL + '">' + t('archive.allTags') + '</option>' +
+        tagList.map((tg) => '<option value="' + esc(tg) + '" ' + (tg === tag ? 'selected' : '') + '>' + esc(tg) + '</option>').join('') +
+        '</select>' +
+        (dirty
+          ? '<button type="button" data-action="clear-filters" class="inline-flex h-11 items-center gap-1.5 rounded-lg border border-themed px-4 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+            icon('x', { size: 15 }) + t('archive.clear') + '</button>'
+          : '') +
+        '</div></div>' +
+
+        '<p class="mt-4 text-xs text-muted">' + t('archive.results', { count: filtered.length }) + '</p>' +
+
+        (groups.length === 0
+          ? UI.emptyState({ icon: 'inbox', title: t('archive.emptyTitle'), description: t('archive.emptyDesc'), action: clearBtn })
+          : '<div class="mt-8 space-y-10">' +
+            groups.map((group) =>
+              '<section><h2 class="mb-4 text-sm font-semibold tracking-wider text-muted uppercase">' + esc(monthLabel(group.year, group.month)) + '</h2>' +
+              '<div class="space-y-3">' + group.items.map((c) => UI.issueCard(c, 'row')).join('') + '</div></section>'
+            ).join('') +
+            '</div>') +
+        '</div>';
+
+      const search = document.querySelector('[data-archive-search]');
+      if (search) {
+        search.addEventListener('input', () => {
+          term = search.value;
+          window.renderPage();
+          UI.refocus(document.querySelector('[data-archive-search]'));
+        });
+      }
+      const selSeries = document.querySelector('[data-archive-series]');
+      if (selSeries) selSeries.addEventListener('change', () => { series = selSeries.value; window.renderPage(); });
+      const selTag = document.querySelector('[data-archive-tag]');
+      if (selTag) selTag.addEventListener('change', () => { tag = selTag.value; window.renderPage(); });
+    };
+
+    window.onAction = function (action) {
+      if (action === 'clear-filters') {
+        term = '';
+        series = ALL;
+        tag = ALL;
+        window.renderPage();
+      }
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>
